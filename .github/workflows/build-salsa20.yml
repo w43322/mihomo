@@ -1,0 +1,44 @@
+name: Build mihomo (salsa20 fork)
+
+on:
+  push:
+    branches:
+      - Meta
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Run shadowsocks/salsa20 tests
+        run: |
+          go test -v ./transport/shadowsocks/shadowstream/... ./transport/shadowsocks/core/...
+          go test -v ./adapter/outbound -run "TestNewShadowSocks"
+
+      - name: Build binaries
+        run: |
+          VERSION="salsa20-$(git rev-parse --short HEAD)"
+          BUILDTIME="$(date -u)"
+          LDFLAGS="-X \"github.com/metacubex/mihomo/constant.Version=${VERSION}\" -X \"github.com/metacubex/mihomo/constant.BuildTime=${BUILDTIME}\" -w -s -buildid="
+          mkdir -p dist
+
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags with_gvisor -trimpath -ldflags "${LDFLAGS}" -o dist/mihomo-darwin-arm64
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 GOAMD64=v1 go build -tags with_gvisor -trimpath -ldflags "${LDFLAGS}" -o dist/mihomo-darwin-amd64-v1
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build -tags with_gvisor -trimpath -ldflags "${LDFLAGS}" -o dist/mihomo-windows-amd64-v1.exe
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -tags with_gvisor -trimpath -ldflags "${LDFLAGS}" -o dist/mihomo-linux-amd64-v1
+
+          ls -lh dist/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mihomo-salsa20-${{ github.sha }}
+          path: dist/
