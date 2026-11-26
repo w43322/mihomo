@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/common/utils"
+	"github.com/metacubex/mihomo/transport/shadowsocks/core"
 
 	"github.com/metacubex/http"
 	"github.com/metacubex/randv2"
@@ -319,5 +320,8 @@ func SetUserAgent(header http.Header) {
 
 func VerifyMethod(cipher, password string) (err error) {
 	_, err = shadowimpl.FetchMethod(cipher, password, time.Now)
+	if err != nil {
+		_, err = core.PickCipher(cipher, nil, password)
+	}
 	return
 }

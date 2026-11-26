@@ -14,6 +14,7 @@ import (
 	"github.com/metacubex/mihomo/transport/jls"
 	"github.com/metacubex/mihomo/transport/kcptun"
 	"github.com/metacubex/mihomo/transport/restls"
+	"github.com/metacubex/mihomo/transport/shadowsocks/core"
 	"github.com/metacubex/mihomo/transport/shadowtls"
 	obfs "github.com/metacubex/mihomo/transport/simple-obfs"
 	v2rayObfs "github.com/metacubex/mihomo/transport/v2ray-plugin"
@@ -26,7 +27,8 @@ import (
 
 type ShadowSocks struct {
 	*Base
-	method shadowsocks.Method
+	method       shadowsocks.Method
+	legacyCipher core.Cipher
 
 	option *ShadowSocksOption
 	// obfs
@@ -196,6 +198,11 @@ func (ss *ShadowSocks) StreamConnContext(ctx context.Context, c net.Conn, metada
 			defer done(&err)
 		}
 	}
+	if ss.legacyCipher != nil {
+		c = ss.legacyCipher.StreamConn(c)
+		_, err = c.Write(serializesSocksAddr(metadata))
+		return c, err
+	}
 	if metadata.NetWork == C.UDP && ss.option.UDPOverTCP {
 		uotDestination := uot.RequestDestination(uint8(ss.option.UDPOverTCPVersion))
 		if useEarly {
@@ -275,6 +282,10 @@ func (ss *ShadowSocks) ListenPacketContext(ctx context.Context, metadata *C.Meta
 	if err != nil {
 		return nil, err
 	}
+	if ss.legacyCipher != nil {
+		epc := ss.legacyCipher.PacketConn(N.NewEnhancePacketConn(pc))
+		return NewPacketConn(&ssrPacketConn{EnhancePacketConn: epc, rAddr: addr}, ss), nil
+	}
 	pc = ss.method.DialPacketConn(bufio.NewBindPacketConn(pc, addr))
 	return NewPacketConn(pc, ss), nil
 }
@@ -300,12 +311,17 @@ func (ss *ShadowSocks) Close() error {
 
 func NewShadowSocks(option ShadowSocksOption) (*ShadowSocks, error) {
 	addr := net.JoinHostPort(option.Server, strconv.Itoa(option.Port))
+	var legacyCipher core.Cipher
 	method, err := shadowsocks.CreateMethod(option.Cipher, shadowsocks.MethodOptions{
 		Password: option.Password,
 		TimeFunc: ntp.Now,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("ss %s cipher: %s initialize error: %w", addr, option.Cipher, err)
+		coreCiph, coreErr := core.PickCipher(option.Cipher, nil, option.Password)
+		if coreErr != nil {
+			return nil, fmt.Errorf("ss %s cipher: %s initialize error: %w", addr, option.Cipher, err)
+		}
+		legacyCipher = coreCiph
 	}
 
 	var v2rayOption *v2rayObfs.Option
@@ -508,7 +524,8 @@ func NewShadowSocks(option ShadowSocksOption) (*ShadowSocks, error) {
 			RoutingMark:  option.RoutingMark,
 			Prefer:       option.IPVersion,
 		}),
-		method: method,
+		method:       method,
+		legacyCipher: legacyCipher,
 
 		option:          &option,
 		obfsMode:        obfsMode,
