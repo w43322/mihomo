@@ -524,6 +524,9 @@ func ConvertsV2Ray(buf []byte) ([]map[string]any, error) {
 			}
 
 			remarks := decodeUrlSafe(query.Get("remarks"))
+			if remarks == "" {
+				remarks = host
+			}
 			name := uniqueName(names, remarks)
 
 			obfsParam := decodeUrlSafe(query.Get("obfsparam"))
